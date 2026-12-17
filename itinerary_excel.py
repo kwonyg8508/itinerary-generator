@@ -37,6 +37,9 @@ def _display_transport(row):
     transport = str(row.get("transport") or "").strip()
     time = row.get("time") or ""
     schedule = str(row.get("schedule") or "")
+    # Confirmed flight events must retain the selected local clock time.
+    if row.get("flight_event") in ("dep", "arr"):
+        return (transport or None) if row["flight_event"] == "dep" else None, str(time).strip()
     if transport == "전용버스":
         return transport, "전일"
 
@@ -232,7 +235,7 @@ def render_itinerary(days, start_date, title):
                 r"(?:약\s*)?(?:\d+\s*시간(?:\s*\d+\s*분)?|\d+\s*분)(?:\s*소요)?",
                 str(row.get("time") or "").strip(),
             )
-            if duration:
+            if duration and not row.get("flight_event"):
                 if not re.search(r"\d+\s*(?:시간|분)", schedule):
                     label = duration[0]
                     schedule = f"{schedule} ({label}{'' if label.endswith('소요') else ' 소요'})".strip()
@@ -244,7 +247,12 @@ def render_itinerary(days, start_date, title):
                 font.bold = bool(row.get("flight_event") or (column == 3 and re.fullmatch(r"[A-Z0-9]{2}\s*\d{1,4}[A-Z]?", str(transport or ""))) or (column == 4 and (re.fullmatch(r"[A-Z0-9]{2}\s*\d{1,4}[A-Z]?", str(transport or "")) or re.search(r"공항.*도착|항공.*(?:출발|도착)|착륙|이륙|향발", schedule)) and re.fullmatch(r"\d{1,2}:\d{2}", str(time))))
                 cell.font = font
             _set_text(sheet.cell(row_number, 3), transport)
-            if re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", time):
+            if row.get("flight_event") and re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", str(row.get("time") or "").strip()):
+                # Store confirmed flight times as visible text, independent of template number formats.
+                flight_time = sheet.cell(row_number, 4)
+                flight_time.number_format = "@"
+                _set_text(flight_time, str(row["time"]).strip())
+            elif re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", time):
                 sheet.cell(row_number, 4).value = datetime.strptime(time, "%H:%M").time()
                 sheet.cell(row_number, 4).number_format = "hh:mm"
             else:
