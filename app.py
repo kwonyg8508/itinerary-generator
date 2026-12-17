@@ -240,7 +240,8 @@ with col2:
 4. **관광 명소 부분 볼드체 서식 (매우 중요)**:
    - 관광지 설명 행은 반드시 **`▶ [설명] **[핵심명소]**`** 형식을 준수하여 문장 끝에 “관광”을 붙이는 규칙은 없으며, 핵심 명소 이름에 마크다운 볼드(`**`)를 적용하세요. (예: `▶ 유네스코 세계문화유산이자 세계 최신의 의회가 열린 **싱벨리어 국립공원**`)
 5. **호텔 명기 규칙**:
-   - 사용자 입력에 기재된 호텔명과 등급을 그대로 사용하세요. 호텔 정보가 없으면 공란으로 두세요.
+   - 육상 숙박은 HOTEL : ANY 4* HOTEL CLASS, 튀르키예 내 숙박은 HOTEL : ANY 5* HOTEL CLASS로 통일하세요. 기내·선상 숙박은 별도로 표시하세요.
+   - 각 일자의 마지막 육상 숙박 도시를 hotel_city에 명시하세요. 다음 날 호텔 조식 후 첫 행의 city는 전날 숙박 도시로 지정하세요.
 6. **이동 소요시간**:
    - 원본 일정이나 사용자 입력에 나온 구간별 이동 소요시간을 생략하지 마세요. 해당 이동 행의 schedule 끝에 "(약 2시간 30분 소요)" 형식으로 적으세요.
    - 실제 출발·도착 시각과 버스 전일 표시는 time에 두세요. 근거가 없는 정확한 시각이나 소요시간은 지어내지 마세요.
@@ -269,7 +270,8 @@ with col2:
                                         }
                                     },
                                     "meals": {"type": "ARRAY", "items": {"type": "STRING"}},
-                                    "hotel": {"type": "STRING"}
+                                    "hotel": {"type": "STRING"},
+                                    "hotel_city": {"type": "STRING"}
                                 },
                                 "required": ["day", "rows"]
                             }
@@ -307,6 +309,7 @@ with col2:
                                 if sc in ["석식 후", "석식후"]: continue
                                 r_item["schedule"] = sc.replace("[", "").replace("]", "")
                                 day_dict[d_num]["rows"].append(r_item)
+                            if item.get("hotel_city"): day_dict[d_num]["hotel_city"] = item["hotel_city"]
                             if item.get("hotel"): day_dict[d_num]["hotel"] = str(item.get("hotel")).replace("[", "").replace("]", "").strip()
 
                         if selected_pair:
@@ -333,15 +336,6 @@ with col2:
                                 if any(k in sc for k in ["중식(", "석식(", "조식(", "중식 (", "석식 ("]): continue
                                 cleaned_rows.append(r)
                             rows = cleaned_rows
-
-                            seen_cities_in_day = set()
-                            for r in rows:
-                                c_val = str(r.get("city") or "").strip()
-                                if c_val:
-                                    if c_val in seen_cities_in_day:
-                                        r["city"] = ""
-                                    else:
-                                        seen_cities_in_day.add(c_val)
 
                             item["rows"] = rows
 
