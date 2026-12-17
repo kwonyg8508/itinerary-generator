@@ -135,11 +135,16 @@ def render_itinerary(days, start_date, title):
     current = 5
     used_height = 0
     previous_city = ""
+    previous_stay_city = ""
     for index, item in enumerate(days):
         day = item["day"]
         rows = _order_departure_day(item["rows"]) if day == 1 else item["rows"]
         meals = item.get("meals") or []
         hotel = str(item.get("hotel") or "").strip()
+        rows = [dict(row) for row in rows]
+        if rows and previous_stay_city and re.search(r"호텔\s*조식|조식\s*후", str(rows[0].get("schedule") or "")) and not rows[0].get("flight_event"):
+            rows[0]["city"] = previous_stay_city
+        stay_city = str(item.get("hotel_city") or "").strip() or next((str(row["city"]).strip() for row in reversed(rows) if row.get("city")), "")
         if not hotel and item is not days[-1]:
             overnight_onboard = any(
                 re.search(r"기내\s*숙박|선상\s*숙박|선내\s*숙박|선상\s*투숙", str(row.get("schedule") or ""))
@@ -156,8 +161,13 @@ def render_itinerary(days, start_date, title):
             if evening_sailing:
                 hotel = "HOTEL : 선상숙박"
             elif not overnight_onboard:
-                stay_city = next((str(row["city"]) for row in reversed(rows) if row.get("city")), "")
                 hotel = "HOTEL : ANY 5* HOTEL CLASS" if any(city in stay_city for city in TURKEY_CITIES) else DEFAULT_HOTEL
+        if hotel and not ONBOARD_STAY.search(hotel):
+            hotel = "HOTEL : ANY 5* HOTEL CLASS" if any(city in stay_city for city in TURKEY_CITIES) else DEFAULT_HOTEL
+            previous_stay_city = stay_city
+        else:
+            previous_stay_city = ""
+        previous_city = ""
         if item is days[-1]:
             rows = _order_return_day(rows)
         rows = _hotel_rows(rows, hotel)
