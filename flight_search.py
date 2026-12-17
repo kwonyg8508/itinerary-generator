@@ -51,13 +51,38 @@ def search_single_leg(dep_code, arr_code, flight_date, diagnostics=None, *, dire
             "requirements.txt에 google-search-results가 설치되도록 설정해 주세요."
         ) from error
 
-    response = GoogleSearch({
+    params = {
         "engine": "google_flights", "departure_id": dep_code,
         "arrival_id": arr_code, "outbound_date": flight_date.isoformat(),
         "type": "2", "currency": "KRW", "hl": "ko", "gl": "kr", "api_key": key,
-    }).get_dict()
-    if response.get("error"):
-        raise ValueError("항공 검색 API가 오류를 반환했습니다.")
+    }
+    # Retry only empty upstream results, never change the requested date or airports.
+    attempts = [("기본 조회", {}), ("캐시 없는 재조회", {"no_cache": True}),
+                ("영어 재조회", {"no_cache": True, "hl": "en"})]
+    for label, overrides in attempts:
+        response = GoogleSearch({**params, **overrides}).get_dict()
+        error = str(response.get("error") or "")
+        has_flights = bool(response.get("best_flights") or response.get("other_flights"))
+        empty_error = "hasn't returned any results" in error.lower()
+        if error and not empty_error:
+            lower = error.lower()
+            if any(word in lower for word in ("quota", "limit", "run out", "credits", "429")):
+                message = "항공 API 검색 한도 또는 요청 제한을 확인해 주세요."
+            elif any(word in lower for word in ("api key", "unauthorized", "401", "403")):
+                message = "항공 API 인증 또는 권한 설정을 확인해 주세요."
+            else:
+                message = "항공 검색 API 오류입니다. SerpApi 검색 기록을 확인해 주세요."
+            if diagnostics is not None:
+                diagnostics.append({"API 편명": "—", "처리": f"{label}: {message}"})
+            raise ValueError(message)
+        if has_flights and not error:
+            if overrides and diagnostics is not None:
+                diagnostics.append({"API 편명": "—", "처리": f"{label}: 후보 반환"})
+            break
+        if diagnostics is not None:
+            diagnostics.append({"API 편명": "—", "처리": f"{label}: API 검색 결과 없음"})
+    else:
+        raise ValueError("지정 날짜의 항공편 검색 결과가 없습니다. 직접 입력하거나 잠시 후 다시 조회해 주세요.")
     results = []
     short_connections = []
     for option in (response.get("best_flights") or []) + (response.get("other_flights") or []):
