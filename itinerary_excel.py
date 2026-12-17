@@ -104,6 +104,30 @@ def _order_return_day(rows):
     return [arrival] + [row for row in rows if row is not arrival]
 
 
+def _place_transfer_cities(rows):
+    """A destination belongs to the first activity after a ground transfer."""
+    pending = ""
+    for row in rows:
+        schedule = str(row.get("schedule") or "")
+        if row.get("flight_event"):
+            pending = ""
+            continue
+        match = re.match(r"^\s*(.+?)(?:으로|로)\s*이동(?:\s|$|\()", schedule)
+        if match and not schedule.lstrip().startswith(("▶", "※")):
+            target = match.group(1).strip()
+            city = str(row.get("city") or "").strip()
+            if target not in ("공항", "호텔", "시내", "식당", "역", "항구", "선착장", "터미널"):
+                pending = target
+            elif city and city != pending:
+                pending = city
+            row["city"] = ""
+            continue
+        if pending and schedule.strip():
+            row["city"] = pending
+            pending = ""
+    return rows
+
+
 def render_itinerary(days, start_date, title):
     if not days:
         raise ValueError("출력할 일정이 없습니다.")
@@ -170,7 +194,7 @@ def render_itinerary(days, start_date, title):
         previous_city = ""
         if item is days[-1]:
             rows = _order_return_day(rows)
-        rows = _hotel_rows(rows, hotel)
+        rows = _place_transfer_cities(_hotel_rows(rows, hotel))
         if rows and rows[-1].get("schedule") == "호텔 투숙 및 휴식" and len(rows) < 3:
             rows = rows[:-1] + [{}] * (3 - len(rows)) + rows[-1:]
         size = max(3, len(rows))
@@ -217,7 +241,7 @@ def render_itinerary(days, start_date, title):
             for column in (3, 4):
                 cell = sheet.cell(row_number, column)
                 font = copy(cell.font)
-                font.bold = False
+                font.bold = bool(row.get("flight_event") or (column == 3 and re.fullmatch(r"[A-Z0-9]{2}\s*\d{1,4}[A-Z]?", str(transport or ""))) or (column == 4 and (re.fullmatch(r"[A-Z0-9]{2}\s*\d{1,4}[A-Z]?", str(transport or "")) or re.search(r"공항.*도착|항공.*(?:출발|도착)|착륙|이륙|향발", schedule)) and re.fullmatch(r"\d{1,2}:\d{2}", str(time))))
                 cell.font = font
             _set_text(sheet.cell(row_number, 3), transport)
             if re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", time):
@@ -229,9 +253,11 @@ def render_itinerary(days, start_date, title):
 
         day_date = start_date + timedelta(days=day - 1)
         sheet.cell(current, 1).value = f"제{day:02d}일"
-        sheet.cell(current + 1, 1).value = day_date
+        sheet.cell(current + 1, 1).value = day_date if index == 0 else f"=A{first_date_row}+{day - days[0]['day']}"
+        if index == 0:
+            first_date_row = current + 1
         sheet.cell(current + 1, 1).number_format = date_format
-        sheet.cell(current + 2, 1).value = WEEKDAYS[day_date.weekday()]
+        sheet.cell(current + 2, 1).value = f'=TEXT(A{current + 1},"[$-ko-KR]aaaa")'
         visible_meals = list(zip("조중석", meals))
         visible_meals = [(label, value) for label, value in visible_meals if value and value != "-"]
         for offset, (label, value) in enumerate(visible_meals):
