@@ -163,7 +163,7 @@ with col2:
         else:
             mascot_slot.markdown("👓 김똘망")
 
-    show_mascot("done.gif" if st.session_state.get("generated_file") else "assistant.gif")
+    show_mascot("idle.gif")
 
     generate_btn = st.button("🚀 엑셀 일정표 생성하기", type="primary", use_container_width=True)
 
@@ -398,9 +398,10 @@ with col2:
                         title = tour_title.strip() or f"{start_date:%Y-%m-%d} 유럽투어 일정표"
                         st.session_state.generated_file = render_itinerary(parsed_days, start_date, title)
                         st.session_state.generated_filename = f"{start_date.strftime('%Y-%m-%d')} {tour_title.strip() or '유럽투어'} - 일정표.xlsx"
-                        st.rerun()
+                        show_mascot("done.gif")
 
                     except Exception as e:
+                        show_mascot("idle.gif")
                         st.error(f"오류 상세: {str(e)}")
 
     if st.session_state.generated_file:
