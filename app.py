@@ -11,7 +11,7 @@ import glob
 from google import genai
 from google.genai import types
 from itinerary_excel import render_itinerary
-from hanatour_itinerary import is_hanatour, read_hanatour_itinerary
+from hanatour_itinerary import is_hanatour, read_hanatour_itinerary, apply_summary_times
 
 try:
     from flight_search import flight_rows, render_flight_search_ui, render_inquiry_flights, resolve_departure_date
@@ -194,6 +194,7 @@ with col2:
                                 "귀국일은 공항으로 이동하는 지상 일정까지만 작성하세요."
                             )
                         web_context = ""
+                        hana_summary = None
                         if web_url:
                             parsed_url = urlsplit(web_url)
                             if parsed_url.scheme not in {"https", "http"} or not parsed_url.hostname or parsed_url.username or parsed_url.password or any(c.isspace() for c in web_url):
@@ -202,7 +203,7 @@ with col2:
                             extracted = ""
                             if is_hanatour(parsed_url.hostname):
                                 try:
-                                    extracted = read_hanatour_itinerary(web_url)
+                                    extracted, hana_summary = read_hanatour_itinerary(web_url)
                                 except ValueError as error:
                                     browser_failure = str(error)
                             if not extracted:
@@ -224,6 +225,13 @@ with col2:
                                 "선택된 항공편 정보는 프로그램이 별도로 기록합니다.\n"
                                 + json.dumps(extracted, ensure_ascii=False)
                             )
+                        if hana_summary and not selected_pair:
+                            start_date = hana_summary[1][0][1].date()
+                            if start_date < today:
+                                raise ValueError("하나투어 상품 출발일이 과거입니다.")
+                            flight_context = "\n하나투어 확정 항공 정보: " + str(hana_summary) + "\n각 항공 출발/도착 행을 정확한 현지 날짜의 일차에 각각 작성하고 flight_event는 dep 또는 arr, source_flight는 해당 편명으로 지정하세요. 다른 행에는 이 두 필드를 쓰지 마세요. 항공사명은 프로그램이 추가합니다."
+                        elif web_url and is_hanatour(urlsplit(web_url).hostname) and not selected_pair:
+                            raise ValueError("하나투어 원본 항공 정보를 확인하지 못했습니다. 항공편을 직접 조회하여 적용하거나 상품 페이지를 확인해 주세요.")
                         system_prompt = f"""
 당신은 유럽 단체 패키지 수배 15년 차 수석 오퍼레이터 김똘망입니다.
 아래 [사용자 입력 및 항공 루팅]을 절대 법전으로 삼아 고객 전달용 완벽한 엑셀 일정표 JSON을 생성하세요.
@@ -273,6 +281,8 @@ with col2:
                                         "items": {
                                             "type": "OBJECT",
                                             "properties": {
+                                                "flight_event": {"type": "STRING"},
+                                                "source_flight": {"type": "STRING"},
                                                 "city": {"type": "STRING"},
                                                 "transport": {"type": "STRING"},
                                                 "time": {"type": "STRING"},
@@ -319,6 +329,9 @@ with col2:
                             for r_item in item.get("rows", []):
                                 sc = str(r_item.get("schedule") or "").strip()
                                 if sc in ["석식 후", "석식후"]: continue
+                                if not hana_summary or selected_pair:
+                                    r_item.pop("flight_event", None)
+                                    r_item.pop("source_flight", None)
                                 r_item["schedule"] = sc.replace("[", "").replace("]", "")
                                 day_dict[d_num]["rows"].append(r_item)
                             if item.get("hotel_city"): day_dict[d_num]["hotel_city"] = item["hotel_city"]
@@ -365,6 +378,8 @@ with col2:
                                 events = flight_events.get(item["day"], {"prepend": [], "append": []})
                                 item["rows"] = events["prepend"] + item["rows"] + events["append"]
 
+                        if hana_summary and not selected_pair:
+                            apply_summary_times(parsed_days, hana_summary, start_date)
                         title = tour_title.strip() or f"{start_date:%Y-%m-%d} 유럽투어 일정표"
                         st.session_state.generated_file = render_itinerary(parsed_days, start_date, title)
                         st.session_state.generated_filename = f"{start_date.strftime('%Y-%m-%d')} {tour_title.strip() or '유럽투어'} - 일정표.xlsx"
