@@ -11,7 +11,11 @@ import glob
 from google import genai
 from google.genai import types
 from itinerary_excel import render_itinerary
-from hanatour_itinerary import is_hanatour, read_hanatour_itinerary, apply_summary_times
+from hanatour_itinerary import is_hanatour, read_hanatour_itinerary
+try:
+    from hanatour_itinerary import apply_summary_times
+except ImportError:
+    apply_summary_times = None
 
 try:
     from flight_search import flight_rows, render_flight_search_ui, render_inquiry_flights, resolve_departure_date
@@ -145,13 +149,21 @@ with col1:
 
 with col2:
     st.subheader("2. 회사 양식 엑셀 출력")
-    mascot = Path(__file__).with_name("assistant.gif")
-    if mascot.is_file():
-        from PIL import Image
-        with Image.open(mascot) as image:
-            st.image(image.convert("RGBA"), width=100)
-    else:
-        st.markdown("👓 김똘망")
+    import base64
+    mascot_slot = st.empty()
+
+    def show_mascot(filename):
+        path = Path(__file__).with_name(filename)
+        if path.is_file():
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            mascot_slot.markdown(
+                f'<img src="data:image/gif;base64,{encoded}" alt="김똘망 사원" style="width:100%;height:auto;display:block;">',
+                unsafe_allow_html=True,
+            )
+        else:
+            mascot_slot.markdown("👓 김똘망")
+
+    show_mascot("done.gif" if st.session_state.get("generated_file") else "assistant.gif")
 
     generate_btn = st.button("🚀 엑셀 일정표 생성하기", type="primary", use_container_width=True)
 
@@ -163,6 +175,7 @@ with col2:
                 st.warning("⚠️ 입력 내용을 작성해 주세요!")
             else:
                 st.session_state.generated_file = None
+                show_mascot("assistant.gif")
                 combined_text = f"{tour_title} {raw_text_input}".strip()
                 
                 selected_pair = st.session_state.get("selected_flight_pair")
@@ -202,6 +215,8 @@ with col2:
                             browser_failure = None
                             extracted = ""
                             if is_hanatour(parsed_url.hostname):
+                                if apply_summary_times is None:
+                                    raise ValueError("하나투어 모듈 버전이 일치하지 않습니다. 최종본의 hanatour_itinerary.py를 함께 교체해 주세요.")
                                 try:
                                     extracted, hana_summary = read_hanatour_itinerary(web_url)
                                 except ValueError as error:

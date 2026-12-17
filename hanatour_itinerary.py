@@ -92,9 +92,12 @@ def read_hanatour_itinerary(url):
             response = page.goto(address, wait_until="domcontentloaded", timeout=22000)
             if response and not response.ok:
                 raise ValueError(f"하나투어 상품 페이지 응답 오류 (HTTP {response.status}).")
-            schedule = _read_schedule_tab(page, Error)
             body = page.locator("body").inner_text()
             summary = parse_flight_summary(body.split("여행 주요일정", 1)[-1].split("상품가격", 1)[0])
+            schedule = _read_schedule_tab(page, Error)
+            if summary is None:
+                body = page.locator("body").inner_text()
+                summary = parse_flight_summary(body.split("여행 주요일정", 1)[-1].split("상품가격", 1)[0])
             return (schedule, summary)
         except Error as error:
             raise ValueError("하나투어 상품 페이지 접속 또는 응답 대기 시간이 초과됐습니다.") from error
